@@ -1,0 +1,286 @@
+version: '3.9'
+
+services:
+  # ─── MySQL (1 instance, 11 schemas) ───────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: bookstore-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_USER: bookstore
+      MYSQL_PASSWORD: bookstore123
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql-init/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bookstore-network
+
+  # ─── Message Broker ───────────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: bookstore-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bookstore-network
+
+  # ─── Microservices ────────────────────────────────────────────
+  customer-service:
+    build: ./customer-service
+    container_name: customer-service
+    ports:
+      - "8001:8001"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=customer_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  book-service:
+    build: ./book-service
+    container_name: book-service
+    ports:
+      - "8002:8002"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=book_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+      - CATALOG_SERVICE_URL=http://catalog-service:8005
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  cart-service:
+    build: ./cart-service
+    container_name: cart-service
+    ports:
+      - "8003:8003"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=cart_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8002
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    ports:
+      - "8004:8004"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=order_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+      - CART_SERVICE_URL=http://cart-service:8003
+      - PAYMENT_SERVICE_URL=http://payment-service:8006
+      - SHIP_SERVICE_URL=http://ship-service:8007
+      - BOOK_SERVICE_URL=http://book-service:8002
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672/
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  catalog-service:
+    build: ./catalog-service
+    container_name: catalog-service
+    ports:
+      - "8005:8005"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=catalog_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  payment-service:
+    build: ./payment-service
+    container_name: payment-service
+    ports:
+      - "8006:8006"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=payment_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  ship-service:
+    build: ./ship-service
+    container_name: ship-service
+    ports:
+      - "8007:8007"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=ship_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  comment-rate-service:
+    build: ./comment-rate-service
+    container_name: comment-rate-service
+    ports:
+      - "8008:8008"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=comment_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8002
+      - CUSTOMER_SERVICE_URL=http://customer-service:8001
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  staff-service:
+    build: ./staff-service
+    container_name: staff-service
+    ports:
+      - "8009:8009"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=staff_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  recommend-service:
+    build: ./recommend-service
+    container_name: recommend-service
+    ports:
+      - "8010:8010"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=recommend_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672/
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  manager-service:
+    build: ./manager-service
+    container_name: manager-service
+    ports:
+      - "8011:8011"
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=manager_db
+      - DB_USER=bookstore
+      - DB_PASSWORD=bookstore123
+      - DB_PORT=3306
+      - STAFF_SERVICE_URL=http://staff-service:8009
+      - ORDER_SERVICE_URL=http://order-service:8004
+      - BOOK_SERVICE_URL=http://book-service:8002
+      - PAYMENT_SERVICE_URL=http://payment-service:8006
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bookstore-network
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - CUSTOMER_SERVICE_URL=http://customer-service:8001
+      - BOOK_SERVICE_URL=http://book-service:8002
+      - CART_SERVICE_URL=http://cart-service:8003
+      - ORDER_SERVICE_URL=http://order-service:8004
+      - CATALOG_SERVICE_URL=http://catalog-service:8005
+      - PAYMENT_SERVICE_URL=http://payment-service:8006
+      - SHIP_SERVICE_URL=http://ship-service:8007
+      - COMMENT_SERVICE_URL=http://comment-rate-service:8008
+      - STAFF_SERVICE_URL=http://staff-service:8009
+      - RECOMMEND_SERVICE_URL=http://recommend-service:8010
+      - MANAGER_SERVICE_URL=http://manager-service:8011
+    depends_on:
+      - customer-service
+      - book-service
+      - cart-service
+      - order-service
+      - catalog-service
+      - payment-service
+      - ship-service
+      - comment-rate-service
+      - staff-service
+      - recommend-service
+      - manager-service
+    networks:
+      - bookstore-network
+
+networks:
+  bookstore-network:
+    driver: bridge
+
+volumes:
+  mysql-data:
